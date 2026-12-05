@@ -1,207 +1,68 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Diretório de chaves Pix e @usuários: qualquer conta logada consulta; só o dono cria/apaga a própria chave.
-    match /chaves/{chave} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null
-        && request.resource.data.uid == request.auth.uid
-        && (resource == null || resource.data.uid == request.auth.uid);
-      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
-    }
-
-    // Transferências: quem envia cria; só o destinatário lê e marca como recebido.
-    match /pix/{id} {
-      allow create: if request.auth != null
-        && request.resource.data.de_uid == request.auth.uid
-        && request.resource.data.recebido == false
-        && request.resource.data.valor is number
-        && request.resource.data.valor > 0
-        && (!('motivo' in request.resource.data)
-            || (request.resource.data.motivo is string && request.resource.data.motivo.size() <= 140));
-      allow read: if request.auth != null
-        && (resource.data.para_uid == request.auth.uid || resource.data.de_uid == request.auth.uid);
-      allow update: if request.auth != null
-        && resource.data.para_uid == request.auth.uid
-        && resource.data.recebido == false
-        && request.resource.data.recebido == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['recebido']);
-    }
-
-    // Dados da conta sincronizados entre aparelhos: só o dono lê e grava os próprios dados.
-    match /dados/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if request.auth != null
-        && request.auth.uid == uid
-        && request.resource.data.json is string
-        && request.resource.data.json.size() < 1000000
-        && request.resource.data.v is number;
-    }
-
-    // Foto de perfil: qualquer conta logada lê; só o dono grava a própria foto.
-    match /perfis/{uid} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null
-        && request.auth.uid == uid
-        && request.resource.data.foto is string
-        && request.resource.data.foto.size() < 200000;
-    }
-
-    // Comentários sobre o app: qualquer conta logada lê; cada pessoa cria os seus (até 500 letras, nota de 1 a 5 opcional) e apaga só os próprios.
-    match /comentarios/{id} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.texto is string
-        && request.resource.data.texto.size() >= 1
-        && request.resource.data.texto.size() <= 500
-        && (!('nota' in request.resource.data)
-            || (request.resource.data.nota is number && request.resource.data.nota >= 1 && request.resource.data.nota <= 5));
-      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
-    }
-
-    // Rede KGM (tela inicial): publicações com texto (até 1000 letras) e foto opcional. Qualquer conta logada lê;
-    // cada pessoa cria as suas e apaga só as próprias. Qualquer conta logada curte/descurta (só o próprio uid na lista
-    // 'curtidas') e mexe no contador 'ncom' de comentários em 1 por vez; o resto da publicação ninguém altera.
-    match /posts/{id} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.nome is string
-        && request.resource.data.nome.size() <= 40
-        && request.resource.data.texto is string
-        && request.resource.data.texto.size() <= 1000
-        && request.resource.data.ts is number
-        && request.resource.data.curtidas is list
-        && request.resource.data.curtidas.size() == 0
-        && request.resource.data.ncom == 0
-        && (request.resource.data.texto.size() >= 1
-            || ('foto' in request.resource.data && request.resource.data.foto is string && request.resource.data.foto.size() > 0))
-        && (!('foto' in request.resource.data)
-            || (request.resource.data.foto is string && request.resource.data.foto.size() <= 400000));
-      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
-      allow update: if request.auth != null
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['curtidas', 'ncom'])
-        && (request.resource.data.curtidas == resource.data.curtidas
-            || (request.resource.data.curtidas.toSet().difference(resource.data.curtidas.toSet()).hasOnly([request.auth.uid])
-                && resource.data.curtidas.toSet().difference(request.resource.data.curtidas.toSet()).size() == 0)
-            || (resource.data.curtidas.toSet().difference(request.resource.data.curtidas.toSet()).hasOnly([request.auth.uid])
-                && request.resource.data.curtidas.toSet().difference(resource.data.curtidas.toSet()).size() == 0))
-        && (request.resource.data.ncom == resource.data.ncom
-            || (request.resource.data.ncom is number
-                && (request.resource.data.ncom - resource.data.ncom == 1 || request.resource.data.ncom - resource.data.ncom == -1)));
-
-      // Comentários da publicação (até 500 letras): qualquer conta logada lê e comenta; apaga o autor do comentário ou o dono da publicação.
-      match /comentarios/{cid} {
-        allow read: if request.auth != null;
-        allow create: if request.auth != null
-          && request.resource.data.uid == request.auth.uid
-          && request.resource.data.nome is string
-          && request.resource.data.nome.size() <= 40
-          && request.resource.data.texto is string
-          && request.resource.data.texto.size() >= 1
-          && request.resource.data.texto.size() <= 500
-          && request.resource.data.ts is number;
-        allow delete: if request.auth != null
-          && (resource.data.uid == request.auth.uid
-              || get(/databases/$(database)/documents/posts/$(id)).data.uid == request.auth.uid);
+    // Cada usuário lê e grava somente os próprios dados (users/{uid} e users/{uid}/dados/*).
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+      match /dados/{parte} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
       }
     }
 
-    // Tokens de notificação push: só o dono lê e grava os tokens dos próprios aparelhos (o servidor lê com credencial de administrador).
-    match /tokens/{uid} {
-      allow read, create, update, delete: if request.auth != null && request.auth.uid == uid;
+    // Carteira compartilhada: carteiras/{id} (dono, membros, convites por e-mail) e carteiras/{id}/dados/p0.. (conteúdo).
+    match /carteiras/{cid} {
+      function logado() { return request.auth != null; }
+      function membro() { return logado() && request.auth.uid in resource.data.membros; }
+      function convidado() {
+        return logado() && request.auth.token.email != null && request.auth.token.email_verified == true
+          && request.auth.token.email in resource.data.convites;
+      }
+      function mudou() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+      allow read: if membro() || convidado();
+
+      allow create: if logado()
+        && request.resource.data.dono == request.auth.uid
+        && request.resource.data.membros == [request.auth.uid];
+
+      allow update: if
+        // qualquer membro grava os dados
+        (membro() && mudou().hasOnly(['rev','em','por','porEmail','partes','tamanho']))
+        // o dono convida, cancela convite e remove pessoas
+        || (membro() && resource.data.dono == request.auth.uid
+            && request.resource.data.dono == resource.data.dono
+            && mudou().hasOnly(['convites','membros','membrosInfo']))
+        // um membro sai da lista
+        || (membro() && !(request.auth.uid in request.resource.data.membros)
+            && mudou().hasOnly(['membros','membrosInfo']))
+        // o convidado aceita (entra na lista)
+        || (convidado() && mudou().hasOnly(['membros','membrosInfo','convites'])
+            && request.auth.uid in request.resource.data.membros
+            && request.resource.data.membros.size() == resource.data.membros.size() + 1
+            && !(request.auth.token.email in request.resource.data.convites))
+        // o convidado recusa
+        || (convidado() && mudou().hasOnly(['convites'])
+            && !(request.auth.token.email in request.resource.data.convites));
+
+      allow delete: if logado() && resource.data.dono == request.auth.uid;
+
+      match /dados/{parte} {
+        allow read, write: if logado()
+          && request.auth.uid in get(/databases/$(database)/documents/carteiras/$(cid)).data.membros;
+      }
     }
 
-    // Saldos em tempo real: cada conta grava só o próprio saldo; só a conta @KGM consegue ler todos.
-    function ehContaKgm(){
-      return request.auth != null
-        && exists(/databases/$(database)/documents/chaves/$('@kgm'))
-        && get(/databases/$(database)/documents/chaves/$('@kgm')).data.uid == request.auth.uid;
-    }
-    // Folha do @Pfpe.vu00: só a conta @Pfpe.vu00 registra quem está na folha; qualquer conta logada consulta o próprio registro.
-    match /folhaMembros/{user} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null
-        && exists(/databases/$(database)/documents/chaves/$('@pfpe.vu00'))
-        && get(/databases/$(database)/documents/chaves/$('@pfpe.vu00')).data.uid == request.auth.uid
-        && request.resource.data.de_uid == request.auth.uid;
-    }
-    // Presentes enviados pelo @KGM (PNG + frase): só o @KGM cria; o convidado lê o próprio presente e só marca como visto.
-    match /presentesKgm/{id} {
-      allow create: if ehContaKgm()
-        && request.resource.data.de_uid == request.auth.uid
-        && request.resource.data.visto == false
-        && request.resource.data.img is string
-        && request.resource.data.img.size() <= 60
-        && request.resource.data.frase is string
-        && request.resource.data.frase.size() <= 1000;
-      allow read: if request.auth != null
-        && (resource.data.para_uid == request.auth.uid || ehContaKgm());
-      allow update: if request.auth != null
-        && resource.data.para_uid == request.auth.uid
-        && request.resource.data.visto == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visto']);
-    }
-    // Preços da Loja KGM: qualquer conta logada lê; só o @KGM define ou apaga o preço de um produto.
-    match /lojaPrecos/{id} {
-      allow read: if request.auth != null;
-      allow create, update: if ehContaKgm()
-        && id in ['camisa-fem', 'camisa-masc', 'caneta', 'xicara']
-        && request.resource.data.preco is number
-        && request.resource.data.preco > 0
-        && request.resource.data.preco <= 1000000000000;
-      allow delete: if ehContaKgm();
-    }
-    // Produtos da Loja KGM cadastrados pelo @KGM (nome, preço, PNG reduzido e amostra): qualquer conta logada lê; só o @KGM cria, edita e apaga.
-    match /lojaProdutos/{id} {
-      allow read: if request.auth != null;
-      allow create, update: if ehContaKgm()
-        && request.resource.data.nome is string
-        && request.resource.data.nome.size() >= 1
-        && request.resource.data.nome.size() <= 40
-        && request.resource.data.preco is number
-        && request.resource.data.preco > 0
-        && request.resource.data.preco <= 1000000000000
-        && request.resource.data.img is string
-        && request.resource.data.img.size() <= 900000
-        && request.resource.data.amostra is string
-        && request.resource.data.amostra.size() <= 100000;
-      allow delete: if ehContaKgm();
-    }
-    match /saldos/{uid} {
-      allow read: if ehContaKgm();
-      allow create, update: if request.auth != null
-        && request.auth.uid == uid
-        && request.resource.data.uid == uid
-        && request.resource.data.user is string
-        && request.resource.data.user.size() <= 40
-        && request.resource.data.saldo is number;
-    }
-
-    // Rede KGM: stories de 24h (cada um mostrado por 20 s no app) e amizades.
-    match /stories/{id} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
-        && request.resource.data.nome is string && request.resource.data.nome.size() <= 40
-        && request.resource.data.foto is string && request.resource.data.foto.size() <= 300000
-        && request.resource.data.texto is string && request.resource.data.texto.size() <= 100
-        && request.resource.data.ts is number;
-      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
-    }
-    match /amigos/{id} {
-      allow read: if request.auth != null && (resource.data.de == request.auth.uid || resource.data.para == request.auth.uid);
-      allow create: if request.auth != null && request.resource.data.de == request.auth.uid
-        && request.resource.data.para is string && request.resource.data.para != request.auth.uid
-        && id == request.auth.uid + '_' + request.resource.data.para
-        && request.resource.data.status == 'pendente'
-        && request.resource.data.deNome is string && request.resource.data.deNome.size() <= 40
-        && request.resource.data.paraNome is string && request.resource.data.paraNome.size() <= 40;
-      allow update: if request.auth != null && resource.data.para == request.auth.uid
-        && resource.data.status == 'pendente' && request.resource.data.status == 'aceito'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
-      allow delete: if request.auth != null && (resource.data.de == request.auth.uid || resource.data.para == request.auth.uid);
+    // Plantões espelhados: só kirchyan@gmail.com grava; adalia05flor@gmail.com apenas lê.
+    match /plantoesEspelho/{id} {
+      function verificado() { return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true; }
+      function dono() { return verificado() && request.auth.token.email.lower() == 'kirchyan@gmail.com'; }
+      function leitor() { return verificado() && request.auth.token.email.lower() == 'adalia05flor@gmail.com'; }
+      allow read: if dono() || leitor();
+      allow write: if dono();
+      match /dados/{parte} {
+        allow read: if dono() || leitor();
+        allow write: if dono();
+      }
     }
   }
 }
