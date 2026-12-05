@@ -4512,5 +4512,29 @@ async function amPede(){
 async function amAceita(id){ try{ await fs.collection('amigos').doc(id).update({status:'aceito'}); toast('Amizade aceita!'); }catch(e){ toast('Não foi possível aceitar.'); } }
 async function amRemove(id){ try{ await fs.collection('amigos').doc(id).delete(); }catch(e){} }
 </script>
+<style>
+/* Layout de computador: só no navegador (telas largas, mouse). No app instalado/APK (standalone) nada muda. */
+@media (min-width:1024px) and (pointer:fine) and not (display-mode:standalone){
+  html:not(.nativo) body{padding:0 0 24px 220px}
+  html:not(.nativo) nav{top:0;right:auto;width:220px;flex-direction:column;justify-content:flex-start;gap:4px;padding:28px 12px;border-top:0;border-right:1px solid var(--line);overflow-y:auto}
+  html:not(.nativo) nav button{flex:none;flex-direction:row;justify-content:flex-start;gap:14px;padding:14px 16px;font-size:15px;border-radius:12px}
+  html:not(.nativo) nav button.on{box-shadow:none;background:var(--card)}
+  html:not(.nativo) nav button.on::after{display:none}
+  html:not(.nativo) nav svg{width:24px;height:24px}
+  html:not(.nativo) main{max-width:1240px;padding:28px 40px 32px}
+  html:not(.nativo) main>section:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:18px;align-items:start}
+  html:not(.nativo) main>section>.seg,html:not(.nativo) main>section>.loja-lista,html:not(.nativo) main>section>p,html:not(.nativo) main>section>button,html:not(.nativo) main>section>h2{grid-column:1/-1}
+  html:not(.nativo) main>section>.card,html:not(.nativo) main>section>div{margin-bottom:0}
+  html:not(.nativo) .hero.saldo-card{padding:22px 26px}.hero.saldo-card .saldo{font-size:38px}
+  html:not(.nativo) .toast{left:236px;bottom:24px}
+  html:not(.nativo) .sheet{max-width:560px;border-radius:22px}
+  html:not(.nativo) .upd-box,html:not(.nativo) .drawer{max-width:none}
+  html:not(.nativo) .drawer{width:320px}
+  html:not(.nativo) .st-view img{max-height:86vh;max-width:480px}
+  html:not(.nativo) .st-bar{padding-bottom:16px}
+  html:not(.nativo) #login .box{max-width:440px;padding-top:6vh}
+}
+</style>
+<script>try{if(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())document.documentElement.classList.add('nativo');}catch(e){}</script>
 </body>
 </html>
