@@ -64,5 +64,13 @@ service cloud.firestore {
         allow write: if dono();
       }
     }
+
+    // Calendário e plantões em conjunto: as duas contas leem e gravam.
+    match /agendaCompartilhada/{id} {
+      function par() { return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in ['kirchyan@gmail.com', 'anafenix272016@gmail.com']; }
+      allow read, write: if par();
+      match /dados/{parte} { allow read, write: if par(); }
+    }
   }
 }

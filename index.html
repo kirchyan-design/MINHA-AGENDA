@@ -1521,7 +1521,7 @@ let LOGOS={};try{const r=localStorage.getItem('minha-agenda-logos');if(r)LOGOS=J
 let FOTOS={},dimgs=[],dimgsFor=null;try{const r=localStorage.getItem('minha-agenda-fotos');if(r)FOTOS=JSON.parse(r)||{}}catch(e){}
 const saveFotos=()=>{if(TROCANDO)return true;try{localStorage.setItem('minha-agenda-fotos',JSON.stringify(FOTOS));return true}catch(e){return false}};
 function gcFotos(){const used=new Set();Object.values(S.diary).forEach(d=>(d.imgs||[]).forEach(i=>used.add(i)));let ch=false;Object.keys(FOTOS).forEach(k=>{if(!used.has(k)){delete FOTOS[k];ch=true}});if(ch)saveFotos()}
-const save=()=>{if(TROCANDO)return true;let ok=true;try{localStorage.setItem('minha-agenda',JSON.stringify(S))}catch(e){ok=false}gcFotos();try{schedSoon()}catch(e){}try{nuvAgendar()}catch(e){}try{shAgendar()}catch(e){}try{psAgendar()}catch(e){}return ok};
+const save=()=>{if(TROCANDO)return true;let ok=true;try{localStorage.setItem('minha-agenda',JSON.stringify(S))}catch(e){ok=false}gcFotos();try{schedSoon()}catch(e){}try{nuvAgendar()}catch(e){}try{shAgendar()}catch(e){}try{psAgendar()}catch(e){}try{agcAgendar()}catch(e){}return ok};
 let tab='inicio',sel=HOJE,mes=new Date(),mood='',dsel=HOJE,calSub='cal',edPl=null,plSub='reg',plAno='todos',plQuick=null,plOpen={},plQuickH=null,edHosp=null,hpCor=null,hpOpen={};
 const ICO={
  biblia:'<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v16H6.5A1.5 1.5 0 0 0 5 20.5z"/><path d="M5 20.5V21h14"/><path d="M12 6.5v8M9 9.5h6"/>',
@@ -1813,7 +1813,7 @@ function vPlantoes(){
  if(plSub==='hosp')return vPlHosp();
  const y=mes.getFullYear(),m=mes.getMonth(),key=y+'-'+String(m+1).padStart(2,'0');
  const dia=S.pl.filter(p=>p.date===sel).sort(plSort),mp=S.pl.filter(p=>p.date.startsWith(key)).sort(plSort),tm=mp.reduce((s,p)=>s+durMin(p),0);
- return `<h2>${_t('Calendário')}</h2>${calSeg()}${psStatus()}${plSeg()}${quickBar()}<div class="cx cx-pl">${calHead()}<div class="cx-g">${calGrid('pl')}</div><p style="font-size:12px;color:var(--mute);margin:10px 0 0">${plQuick?'Dias coloridos já têm plantão; a cor indica o hospital. ':'Toque em um dia para ver os plantões dele. '}☀️ diurno · 🌙 noturno.</p>${S.hosp.length?`<div class="hleg">${S.hosp.map(h=>`<span>${hd(h)} ${esc(h.name)}</span>`).join('')}</div>`:''}</div>
+ return `<h2>${_t('Calendário')}</h2>${calSeg()}${agcStatus()}${psStatus()}${plSeg()}${quickBar()}<div class="cx cx-pl">${calHead()}<div class="cx-g">${calGrid('pl')}</div><p style="font-size:12px;color:var(--mute);margin:10px 0 0">${plQuick?'Dias coloridos já têm plantão; a cor indica o hospital. ':'Toque em um dia para ver os plantões dele. '}☀️ diurno · 🌙 noturno.</p>${S.hosp.length?`<div class="hleg">${S.hosp.map(h=>`<span>${hd(h)} ${esc(h.name)}</span>`).join('')}</div>`:''}</div>
  <h3 style="text-transform:capitalize">${fmt(sel,{weekday:'long',day:'numeric',month:'long'})}</h3>
  <div class="card">${dia.length?dia.map(plItem).join(''):'<div class="vazio" style="padding:10px">Nenhum plantão registrado neste dia.'+(plQuick?'':' Escolha o tipo de plantão acima e toque no dia para registrar.')+'</div>'}
 </div>
@@ -3036,7 +3036,7 @@ function nuvAplicar(uid,txt,at){
   const ant=localStorage.getItem('minha-agenda');if(ant!==null)localStorage.setItem('ma-pre-nuvem:'+uid,ant); /* cópia de segurança dos dados anteriores */
   localStorage.setItem('minha-agenda',JSON.stringify(novo));
   if(d.FOTOS&&typeof d.FOTOS==='object')localStorage.setItem('minha-agenda-fotos',JSON.stringify(d.FOTOS));
-  nuvGrava(uid,{at:at,hash:'',pend:1});try{shReset(uid)}catch(e){}
+  nuvGrava(uid,{at:at,hash:'',pend:1});try{shReset(uid)}catch(e){}try{localStorage.removeItem('ma-agc:'+uid)}catch(e){}
   localStorage.setItem('ma-msg','Dados da sua conta carregados da nuvem.');
  }catch(e){TROCANDO=false;throw new Error('Sem espaço no aparelho para carregar os dados da nuvem.')}
  recarregar()}
@@ -3331,6 +3331,63 @@ function psStatus(){
 function psAgendar(){if(TROCANDO||!nat()||!ct()||psEmail()!==PS_DONO)return;clearTimeout(PS_T);PS_T=setTimeout(psSync,1500)}
 setInterval(()=>{try{if(!document.hidden)psSync()}catch(e){}},15000);
 document.addEventListener('visibilitychange',()=>{try{if(!document.hidden)psSync()}catch(e){}});
+/* ---------- Calendário e plantões em conjunto (mão dupla) entre as contas de AGC_EMAILS ----------
+   Junta item a item: compara o aparelho e a nuvem com a última versão sincronizada (base).
+   Lembretes automáticos/de saúde (campo mg) ficam só no aparelho. */
+const AGC_EMAILS=['kirchyan@gmail.com','anafenix272016@gmail.com'],AGC_DOC='agendaCompartilhada/principal';
+const AGC={busy:false,t:0,ok:null,msg:''};let AGC_T=null;
+const agcAtivo=()=>AGC_EMAILS.includes(psEmail());
+const agcKey=u=>'ma-agc:'+u;
+const agcMapa=()=>{const m={};['ev','pl','hosp'].forEach(c=>(S[c]||[]).forEach(x=>{if(x.r||x.mg||!x.id)return;m[c+'|'+x.id]=x}));return m};
+const agcCopia=o=>JSON.parse(JSON.stringify(o));
+function agcJuntar(base,meu,outro){
+ const r={},J=x=>x===undefined?'':JSON.stringify(x);
+ new Set([...Object.keys(base),...Object.keys(meu),...Object.keys(outro)]).forEach(k=>{
+  const b=J(base[k]),m=J(meu[k]),o=J(outro[k]);let v;
+  if(m===b)v=outro[k];else if(o===b)v=meu[k];else v=meu[k]||outro[k]; /* os dois mudaram: edição vence exclusão */
+  if(v!==undefined)r[k]=v});
+ return r}
+function agcAplicar(m){
+ ['ev','pl','hosp'].forEach(c=>{const falta=new Map(Object.keys(m).filter(k=>k.startsWith(c+'|')).map(k=>[m[k].id,m[k]])),l=[];
+  (S[c]||[]).forEach(x=>{if(x.r||x.mg||!x.id){l.push(x);return}const n=falta.get(x.id);if(n){l.push(n);falta.delete(x.id)}});
+  S[c]=l.concat([...falta.values()])})}
+async function agcSync(){
+ if(AGC.busy||TROCANDO||!nat()||!FA()||!ct()||!ct().uid||!agcAtivo())return;
+ AGC.busy=true;const uid=ct().uid,nome=FS_N+'/'+AGC_DOC;
+ try{
+  const d=await fsReq('GET',FS_B+'/'+AGC_DOC),f=(d&&d.fields)||{},n=+((f.partes&&f.partes.integerValue)||0);
+  let nuvem={};
+  if(n){const nomes=[];for(let i=0;i<n;i++)nomes.push(nome+'/dados/p'+i);
+   const r=await fsReq('POST',FS_B+':batchGet',{documents:nomes}),p={};
+   (r||[]).forEach(x=>{if(x.found)p[x.found.name]=(x.found.fields.d&&x.found.fields.d.stringValue)||''});
+   if(nomes.some(k=>p[k]===undefined))throw new Error('Dados incompletos na nuvem.');
+   nuvem=JSON.parse(nomes.map(k=>p[k]).join(''))}
+  if(TROCANDO||!ct()||ct().uid!==uid)return;
+  let base={};try{base=JSON.parse(localStorage.getItem(agcKey(uid)))||{}}catch(e){}
+  const meu=agcCopia(agcMapa());
+  if(!Object.keys(meu).length)base={}; /* aparelho vazio: baixa tudo, nunca apaga a nuvem */
+  const junto=agcJuntar(base,meu,nuvem);
+  if(Object.keys(agcJuntar(nuvem,junto,nuvem)).length!==Object.keys(nuvem).length||Object.keys(junto).some(k=>JSON.stringify(junto[k])!==JSON.stringify(nuvem[k]))){
+   const parts=shPartes(junto),campos={partes:shVal.i(parts.length),em:shVal.s(new Date().toISOString()),por:shVal.s(psEmail())};
+   const w=[{update:{name:nome,fields:campos},currentDocument:d&&d.updateTime?{updateTime:d.updateTime}:{exists:false}}];
+   parts.forEach((x,i)=>w.push({update:{name:nome+'/dados/p'+i,fields:{d:shVal.s(x)}}}));
+   for(let i=parts.length;i<n;i++)w.push({delete:nome+'/dados/p'+i});
+   await shCommit(w)}
+  if(TROCANDO||!ct()||ct().uid!==uid)return;
+  const agora=agcCopia(agcMapa()),fim=agcJuntar(meu,agora,junto); /* preserva o que foi mudado durante o envio */
+  localStorage.setItem(agcKey(uid),JSON.stringify(junto));
+  if(Object.keys(fim).length!==Object.keys(agora).length||Object.keys(fim).some(k=>JSON.stringify(fim[k])!==JSON.stringify(agora[k]))){
+   agcAplicar(fim);save();
+   if((tab==='cal'||tab==='inicio')&&!document.querySelector('.ov')&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||''))render()}
+  AGC.ok=true;AGC.msg='';AGC.t=Date.now()
+ }catch(e){AGC.ok=false;const t=String((e&&(e.code||''))+' '+((e&&e.message)||e));AGC.msg=/permission|403|unauthenticated/i.test(t)?'Sem permissão: publique o firestore.rules novo e entre com o Google.':'Não sincronizou agora, vou tentar de novo.'}
+ finally{AGC.busy=false}}
+function agcStatus(){if(!ct()||!agcAtivo())return '';
+ const outro=AGC_EMAILS.find(e=>e!==psEmail()),msg=!nat()?'Disponível só no aplicativo instalado.':AGC.ok===false?'⚠️ '+AGC.msg:AGC.ok?'✅ Junto com '+outro:'Sincronizando…';
+ return `<div class="card"><div class="prm"><span class="ic">👥</span><span class="t"><b>Calendário e plantões em conjunto</b><small>${esc(msg)}</small></span><button class="sec" onclick="agcSync().then(()=>render())">Sincronizar</button></div></div>`}
+function agcAgendar(){if(TROCANDO||!nat()||!ct()||!agcAtivo())return;clearTimeout(AGC_T);AGC_T=setTimeout(agcSync,1500)}
+setInterval(()=>{try{if(!document.hidden)agcSync()}catch(e){}},15000);
+document.addEventListener('visibilitychange',()=>{try{if(!document.hidden)agcSync()}catch(e){}});
 /* ---------- Backup ---------- */
 const nat=()=>{try{return !!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())}catch(e){return false}};
 const plug=n=>{try{return window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins[n]}catch(e){}};
@@ -3354,7 +3411,7 @@ async function exportar(modo){
 function copiarBk(){const t=bkData(),m='Backup copiado. Cole em um lugar seguro (anotações, e-mail ou WhatsApp para você).';const fb=()=>{const x=document.createElement('textarea');x.value=t;x.style.position='fixed';x.style.opacity='0';document.body.appendChild(x);x.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}x.remove();info(ok?m:'Não foi possível copiar neste aparelho.')};
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(()=>info(m),fb);else fb()}
 function restaurar(txt){let d;try{d=JSON.parse(String(txt).trim());if(d&&d.app==='meu-plano'&&d.S&&typeof d.S==='object'){}else if(d&&Array.isArray(d.ev)){d={S:d,LOGOS:{},FOTOS:{}}}else throw 0}catch(e){info('Este conteúdo não é um backup válido do JC ORGANIZA.');return}
- ask('Substituir todos os dados atuais por este backup?',()=>{const cc=ct();S=Object.assign({ev:[],notes:[],diary:{},shop:[],prods:{},hist:[],market:'',user:{name:''},theme:'auto',menu:'side',tabsOff:[],pl:[]},d.S);S.shop.forEach(x=>{x.price=x.price||0;x.qty=x.qty||1});S.tabsOff=Array.isArray(S.tabsOff)?S.tabsOff:[];S.pl=Array.isArray(S.pl)?S.pl:[];S.hosp=Array.isArray(S.hosp)?S.hosp:[];S.mercados=Array.isArray(S.mercados)?S.mercados:[];S.scans=Array.isArray(S.scans)?S.scans:[];S.user=S.user||{name:''};if(cc)S.user.conta=cc;else delete S.user.conta;S.notif=Object.assign({on:true,lead:10,plOn:true,plLead:60},S.notif||{});normCart();LOGOS=d.LOGOS||{};FOTOS=d.FOTOS||{};try{localStorage.setItem('minha-agenda-logos',JSON.stringify(LOGOS))}catch(e){}saveFotos();const ok=save();render();info(ok?'Backup restaurado com sucesso.':'Backup restaurado, mas faltou espaço para guardar tudo neste aparelho.')},'Substituir')}
+ ask('Substituir todos os dados atuais por este backup?',()=>{const cc=ct();try{if(cc)localStorage.removeItem('ma-agc:'+cc.uid)}catch(e){}S=Object.assign({ev:[],notes:[],diary:{},shop:[],prods:{},hist:[],market:'',user:{name:''},theme:'auto',menu:'side',tabsOff:[],pl:[]},d.S);S.shop.forEach(x=>{x.price=x.price||0;x.qty=x.qty||1});S.tabsOff=Array.isArray(S.tabsOff)?S.tabsOff:[];S.pl=Array.isArray(S.pl)?S.pl:[];S.hosp=Array.isArray(S.hosp)?S.hosp:[];S.mercados=Array.isArray(S.mercados)?S.mercados:[];S.scans=Array.isArray(S.scans)?S.scans:[];S.user=S.user||{name:''};if(cc)S.user.conta=cc;else delete S.user.conta;S.notif=Object.assign({on:true,lead:10,plOn:true,plLead:60},S.notif||{});normCart();LOGOS=d.LOGOS||{};FOTOS=d.FOTOS||{};try{localStorage.setItem('minha-agenda-logos',JSON.stringify(LOGOS))}catch(e){}saveFotos();const ok=save();render();info(ok?'Backup restaurado com sucesso.':'Backup restaurado, mas faltou espaço para guardar tudo neste aparelho.')},'Substituir')}
 function importar(inp){const f=inp.files&&inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>restaurar(r.result);r.onerror=()=>info('Não foi possível ler o arquivo.');r.readAsText(f);inp.value=''}
 function colarBk(){const o=document.createElement('div');o.className='ov';o.innerHTML='<div class="dlg"><p>Cole aqui o texto do backup</p><textarea id="bkt" style="min-height:120px;margin-bottom:10px"></textarea><div class="row"><button id="bkok">Restaurar</button><button class="sec" id="bkno">Cancelar</button></div></div>';document.body.appendChild(o);o.querySelector('#bkno').onclick=()=>o.remove();o.querySelector('#bkok').onclick=()=>{const t=o.querySelector('#bkt').value;if(!t.trim())return;o.remove();restaurar(t)};o.querySelector('#bkt').focus()}
 /* ===== CONCURSOS (menu + Guia do Concurseiro) ===== */
